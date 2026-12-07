@@ -41,6 +41,17 @@ variable "force_destroy" {
   default     = false
 }
 
+variable "noncurrent_version_expiration_days" {
+  description = "Dias até apagar versões não atuais dos objetos (cada deploy gera uma)."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.noncurrent_version_expiration_days >= 1 && floor(var.noncurrent_version_expiration_days) == var.noncurrent_version_expiration_days
+    error_message = "noncurrent_version_expiration_days deve ser um inteiro maior ou igual a 1."
+  }
+}
+
 # --- CDN -------------------------------------------------------------------
 
 variable "create_cdn" {
