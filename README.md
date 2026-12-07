@@ -1,7 +1,14 @@
 # aws-static-site-terraform
 
 [![CI](https://github.com/LuizH12380/aws-static-site-terraform/actions/workflows/ci.yml/badge.svg)](https://github.com/LuizH12380/aws-static-site-terraform/actions/workflows/ci.yml)
+[![PR checks](https://github.com/LuizH12380/aws-static-site-terraform/actions/workflows/pr-checks.yml/badge.svg)](https://github.com/LuizH12380/aws-static-site-terraform/actions/workflows/pr-checks.yml)
+[![Release](https://img.shields.io/github/v/release/LuizH12380/aws-static-site-terraform)](https://github.com/LuizH12380/aws-static-site-terraform/releases)
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
+[![Terraform](https://img.shields.io/badge/Terraform-%3E%3D1.9-7B42BC?logo=terraform&logoColor=white)](https://developer.hashicorp.com/terraform)
+[![AWS provider](https://img.shields.io/badge/hashicorp%2Faws-6.x-FF9900?logo=amazonwebservices&logoColor=white)](https://registry.terraform.io/providers/hashicorp/aws/latest)
+[![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![Checkov](https://img.shields.io/badge/Checkov-3.4.14-4B32C3)](.checkov.yaml)
+[![LocalStack](https://img.shields.io/badge/LocalStack-4.9-1D63ED)](docs/adr/0002-localstack-vs-conta-real.md)
 
 Hospedagem de **site estático na AWS** com **S3 privado + CloudFront (Origin Access
 Control)**, HTTPS, cabeçalhos de segurança e **deploy pelo GitHub Actions sem chave
@@ -12,6 +19,17 @@ pronto (`examples/basic`).
 > Projeto de portfólio. Nenhum recurso é criado numa conta AWS real: os testes rodam
 > com `mock_provider` do Terraform, com moto e contra a LocalStack 4.9. O passo a
 > passo para usar numa conta real está [mais abaixo](#publicar-numa-conta-real).
+
+## Destaques
+
+- **S3 privado + CloudFront com OAC**, HTTPS obrigatório e cabeçalhos de segurança (HSTS, CSP).
+- **Deploy sem chave fixa:** GitHub Actions → OIDC → IAM role restrita ao repositório e à `main`.
+- **IaC testada sem AWS:** 15 runs de `terraform test` com `mock_provider`, pytest + moto e
+  `terraform apply` real na LocalStack 4.9 no CI.
+- **Checks em todo PR com comentário-resumo:** fmt, validate, tflint, testes e **Checkov**;
+  0 achados abertos, 1 corrigido e 9 aceitos com justificativa no código
+  ([exemplo no PR #1](https://github.com/LuizH12380/aws-static-site-terraform/pull/1)).
+- **Spec-driven:** requisitos em [OpenSpec](openspec/specs/) e decisões em [ADRs](docs/adr/README.md).
 
 ## Por que existe
 
@@ -74,10 +92,11 @@ uv sync
 (cd modules/static-site && terraform init -backend=false && terraform test)
 (cd examples/basic      && terraform init -backend=false && terraform test)
 
-# 2) Lint
+# 2) Lint e scanner de segurança
 terraform fmt -check -recursive
 tflint --init && tflint --recursive --config "$PWD/.tflint.hcl"
 uv run ruff check . && uv run ruff format --check .
+BC_SKIP_MAPPING=TRUE uv tool run --python 3.12 checkov==3.4.14 --config-file .checkov.yaml
 
 # 3) Testes unitários do script de deploy (moto)
 uv run pytest
@@ -88,14 +107,41 @@ LOCALSTACK_ENDPOINT=http://localhost:4566 uv run pytest -m integration -v
 docker stop localstack && docker rm localstack
 ```
 
+Saída real do `terraform test` do módulo (execução local, Terraform 1.17.3):
+
+```text
+tests/static_site.tftest.hcl... in progress
+  run "bucket_privado"... pass
+  run "oac_e_https"... pass
+  run "cabecalhos_de_seguranca"... pass
+  run "politica_do_bucket"... pass
+  run "trust_policy_oidc"... pass
+  run "permissoes_minimas_de_deploy"... pass
+  run "provedor_oidc_existente"... pass
+  run "somente_s3_sem_cdn_e_sem_oidc"... pass
+  run "sem_cdn_role_nao_invalida"... pass
+  run "repositorio_invalido"... pass
+  run "oidc_exige_repositorio"... pass
+  run "aliases_exigem_certificado"... pass
+  run "ciclo_de_vida_padrao"... pass
+  run "ciclo_de_vida_personalizado"... pass
+  run "ciclo_de_vida_invalido"... pass
+tests/static_site.tftest.hcl... tearing down
+tests/static_site.tftest.hcl... pass
+
+Success! 15 passed, 0 failed.
+```
+
 ### O que cada camada de teste cobre
 
 | Camada | Ferramenta | Cobre |
 |---|---|---|
-| Módulo | `terraform test` + `mock_provider` (12 runs) | bucket privado, OAC, política do bucket, HTTPS, headers, trust policy OIDC, permissões sem curinga, validações |
+| Módulo | `terraform test` + `mock_provider` (15 runs) | bucket privado, ciclo de vida, OAC, política do bucket, HTTPS, headers, trust policy OIDC, permissões sem curinga, validações |
 | Exemplo | `terraform test` + `mock_provider` | modo conta real (com CDN) e modo LocalStack (sem CDN) |
 | Script de deploy | pytest + moto | content-type, cache-control, sync incremental, remoção de órfãos, dry-run, invalidação, erros |
-| Integração | pytest + LocalStack 4.9 | `terraform apply` real do exemplo, bloqueio público, criptografia, tags, trust policy, upload, `Content-Type`, sync incremental, `terraform destroy` |
+| Relatório do PR | pytest | leitura do JSON do Checkov, contagens, supressões sem motivo, marcador do comentário, limite de achados |
+| Segurança de IaC | Checkov 3.4.14 | regras de Terraform e de GitHub Actions; supressões só com justificativa |
+| Integração | pytest + LocalStack 4.9 | `terraform apply` real do exemplo, bloqueio público, criptografia, ciclo de vida, tags, trust policy, upload, `Content-Type`, sync incremental, `terraform destroy` |
 
 **Limites da LocalStack gratuita:** CloudFront (distribuição, OAC e response headers
 policy) não existe na versão gratuita, e a LocalStack não avalia políticas IAM nem de
@@ -110,6 +156,38 @@ nenhuma credencial AWS**: `terraform fmt -check`, `terraform validate`, `tflint`
 (Terraform + workflows). O resultado vira **um único comentário** no PR, editado a
 cada push, com a tabela de checks, os achados do Checkov e as supressões com
 justificativa. O job falha se algum check falhar.
+
+```mermaid
+flowchart LR
+    PR([push no PR]) --> W[pr-checks.yml<br/>sem credencial AWS]
+    W --> F[fmt -check] & V[validate] & L[tflint] & T[terraform test<br/>mock_provider] & C[Checkov 3.4.14]
+    F & V & L & T & C --> R[scripts/pr_report.py<br/>Markdown]
+    R --> S[job summary]
+    R --> K{comentário com<br/>marcador existe?}
+    K -- sim --> E[edita o comentário]
+    K -- não --> N[cria o comentário]
+    R --> G[gate: falha se algum check falhou]
+```
+
+Trecho real do comentário publicado no [PR #1](https://github.com/LuizH12380/aws-static-site-terraform/pull/1)
+depois do segundo push (no primeiro, com um desalinhamento proposital, a linha do
+`terraform fmt` aparecia como `❌ failure` e o job falhava; o mesmo comentário foi editado):
+
+```markdown
+**✅ Todos os checks passaram** no commit `81c6a47`.
+
+| Check | Resultado |
+|---|---|
+| terraform fmt | ✅ success |
+| terraform validate | ✅ success |
+| tflint | ✅ success |
+| terraform test | ✅ success |
+| checkov | ✅ success |
+
+### Checkov (IaC)
+
+Checkov 3.4.14: **240** aprovados, **0** falhos, **9** suprimidos.
+```
 
 Para rodar o mesmo scanner localmente:
 
@@ -151,13 +229,20 @@ Saídas principais: `bucket_name`, `distribution_id`, `site_url`, `deploy_role_a
 AWS_ENDPOINT_URL=http://localhost:4566 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test \
 AWS_DEFAULT_REGION=us-east-1 uv run python scripts/deploy.py --site-dir site --bucket meu-bucket
 
-# Saída típica
-# enviado: 404.html (text/html; charset=utf-8)
-# enviado: assets/favicon.svg (image/svg+xml)
-# enviado: assets/styles.css (text/css; charset=utf-8)
-# enviado: index.html (text/html; charset=utf-8)
-# s3://meu-bucket: 4 enviado(s), 0 sem mudança, 0 apagado(s).
-# Sem distribuição CloudFront informada: invalidação pulada.
+```
+
+Saída real contra a LocalStack 4.9 (primeiro deploy e, em seguida, um segundo sem mudanças):
+
+```text
+enviado: 404.html (text/html; charset=utf-8)
+enviado: assets/favicon.svg (image/svg+xml)
+enviado: assets/styles.css (text/css; charset=utf-8)
+enviado: index.html (text/html; charset=utf-8)
+s3://meu-bucket: 4 enviado(s), 0 sem mudança, 0 apagado(s).
+Sem distribuição CloudFront informada: invalidação pulada.
+
+s3://meu-bucket: 0 enviado(s), 4 sem mudança, 0 apagado(s).
+Sem distribuição CloudFront informada: invalidação pulada.
 ```
 
 Opções: `--distribution-id` (ou `CLOUDFRONT_DISTRIBUTION_ID`) para invalidar `/*`,
@@ -235,25 +320,33 @@ calculadora da AWS antes.
 ├── examples/basic/             # exemplo com flag use_localstack (+ tests/)
 ├── site/                       # site de exemplo (HTML/CSS próprio)
 ├── scripts/deploy.py           # sync para o S3 + invalidação do CloudFront
+├── scripts/pr_report.py        # monta o comentário-resumo dos checks de PR
 ├── tests/unit/                 # pytest + moto
 ├── tests/integration/          # pytest + LocalStack (-m integration)
 ├── docs/adr/                   # decisões de arquitetura
 ├── openspec/                   # specs vivas e histórico de changes (OpenSpec)
-└── .github/workflows/          # ci.yml e deploy.yml (manual)
+├── .checkov.yaml               # configuração do scanner de IaC
+└── .github/                    # workflows (ci, pr-checks, deploy manual), dependabot, templates
 ```
 
 ## Decisões e especificação
 
 - ADRs: [docs/adr/](docs/adr/README.md) — [0001 Escolha de stack](docs/adr/0001-escolha-de-stack.md),
-  [0002 LocalStack vs conta real](docs/adr/0002-localstack-vs-conta-real.md)
-- Especificação (OpenSpec): [openspec/](openspec/) — spec viva em
-  [openspec/specs/static-site-hosting/spec.md](openspec/specs/static-site-hosting/spec.md)
+  [0002 LocalStack vs conta real](docs/adr/0002-localstack-vs-conta-real.md),
+  [0003 Checks de PR sem credencial AWS](docs/adr/0003-checks-de-pr-sem-credencial-aws.md),
+  [0004 Achados do Checkov](docs/adr/0004-achados-de-seguranca-aceitos.md)
+- Especificação (OpenSpec): [openspec/](openspec/) — specs vivas em
+  [static-site-hosting](openspec/specs/static-site-hosting/spec.md) e
+  [pr-quality-checks](openspec/specs/pr-quality-checks/spec.md)
+- Histórico de versões: [CHANGELOG.md](CHANGELOG.md) · Segurança: [SECURITY.md](SECURITY.md)
 
 ## Roadmap
 
+- [x] Checks de PR (fmt, validate, tflint, test, Checkov) com comentário-resumo — v0.2.0
+- [x] Ciclo de vida do bucket (expira versões antigas) — v0.2.0
+- [ ] `terraform plan` contra uma conta real no PR (role OIDC só leitura), quando houver conta
+- [ ] Logs de acesso do CloudFront e alarme de erros 5xx (remove as supressões `CKV_AWS_86`/`CKV_AWS_18`)
 - [ ] Domínio próprio com Route 53 + ACM no exemplo
-- [ ] Logs de acesso do CloudFront e alarme de erros 5xx
-- [ ] Workflow de `terraform plan` em pull requests (também via OIDC, role só leitura)
 - [ ] Ambiente de preview por pull request
 
 ## Licença
