@@ -86,8 +86,12 @@ def load_checkov(path: Path) -> CheckovSummary | None:
         results = report.get("results")
         if results is None:  # varredura vazia: só o resumo zerado
             continue
-        summary.version = summary.version or report.get("summary", {}).get("checkov_version")
-        summary.passed += len(results.get("passed_checks", []))
+        counts = report.get("summary", {})
+        summary.version = summary.version or counts.get("checkov_version")
+        # O summary é completo mesmo com --quiet (que esvazia as listas).
+        summary.passed += counts.get("passed", len(results.get("passed_checks", [])))
+        summary.failed += counts.get("failed", len(results.get("failed_checks", [])))
+        summary.skipped += counts.get("skipped", len(results.get("skipped_checks", [])))
         for check in results.get("failed_checks", []):
             summary.failures.append(
                 Finding(
@@ -102,8 +106,6 @@ def load_checkov(path: Path) -> CheckovSummary | None:
             summary.suppressions.append(
                 Suppression(check.get("check_id", "?"), check.get("resource", "?"), reason)
             )
-    summary.failed = len(summary.failures)
-    summary.skipped = len(summary.suppressions)
     return summary
 
 
