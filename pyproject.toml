@@ -38,4 +38,4 @@ select = ["E", "F", "I", "B", "UP", "SIM", "S"]
 "tests/**" = ["S101", "S603", "S607"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["deploy"]
+known-first-party = ["deploy", "pr_report"]
