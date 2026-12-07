@@ -1,0 +1,12 @@
+# Configuração do Checkov (scanner de IaC). Versão fixada no pr-checks.yml/ci.yml.
+# Achados aceitos ficam suprimidos no próprio recurso com
+# "#checkov:skip=<ID>:<motivo>" e listados no docs/adr/0004.
+directory:
+  - .
+framework:
+  - terraform
+  - github_actions
+compact: true
+# Não baixa políticas nem consulta a plataforma comercial (roda offline e rápido).
+skip-download: true
+download-external-modules: false
