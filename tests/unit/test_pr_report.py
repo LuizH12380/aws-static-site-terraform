@@ -125,6 +125,18 @@ def test_load_checkov_aceita_resultado_vazio(tmp_path):
     assert (resumo.passed, resumo.failed, resumo.skipped) == (0, 0, 0)
 
 
+def test_load_checkov_usa_contagens_do_summary(tmp_path):
+    # Com --quiet o Checkov omite passed/skipped da lista, mas o summary é completo.
+    relatorio = _checkov_result(passed=0)
+    relatorio["summary"].update(passed=32, skipped=9)
+    arquivo = tmp_path / "results_json.json"
+    arquivo.write_text(json.dumps([relatorio]), encoding="utf-8")
+
+    resumo = pr_report.load_checkov(arquivo)
+
+    assert (resumo.passed, resumo.failed, resumo.skipped) == (32, 0, 9)
+
+
 def test_supressao_sem_motivo_e_detectada(tmp_path):
     arquivo = tmp_path / "results_json.json"
     arquivo.write_text(
