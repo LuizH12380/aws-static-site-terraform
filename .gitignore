@@ -39,3 +39,4 @@ htmlcov/
 .idea/
 .vscode/
 .DS_Store
+modules/**/.terraform.lock.hcl
