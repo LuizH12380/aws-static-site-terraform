@@ -1,0 +1,141 @@
+name: PR checks
+
+# Roda em todo pull request, sem nenhuma credencial AWS (ver ADR 0003):
+# fmt, validate, tflint, terraform test (mock_provider) e Checkov fixado.
+# Publica um comentário-resumo único no PR (editado a cada push) e falha o job
+# se algum check falhar.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write # criar/editar o comentário-resumo
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  TF_VERSION: "1.17.3"
+  TFLINT_VERSION: "v0.66.0"
+  CHECKOV_VERSION: "3.4.14"
+  TF_IN_AUTOMATION: "1"
+
+jobs:
+  checks:
+    name: Terraform + Checkov (comentário no PR)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: ${{ env.TFLINT_VERSION }}
+
+      - uses: astral-sh/setup-uv@v6
+
+      # Cada check tem id próprio e continue-on-error: todos rodam e o
+      # resultado (steps.<id>.outcome) vai para o comentário.
+      - name: terraform fmt -check
+        id: fmt
+        continue-on-error: true
+        run: terraform fmt -check -recursive -diff
+
+      - name: terraform init + validate
+        id: validate
+        continue-on-error: true
+        run: |
+          for dir in modules/static-site examples/basic; do
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false -input=false -no-color
+            terraform -chdir="$dir" validate -no-color
+            echo "::endgroup::"
+          done
+
+      - name: tflint
+        id: tflint
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --init
+          tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl"
+
+      - name: terraform test (mock_provider)
+        id: test
+        continue-on-error: true
+        run: |
+          for dir in modules/static-site examples/basic; do
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false -input=false -no-color
+            terraform -chdir="$dir" test -no-color
+            echo "::endgroup::"
+          done
+
+      - name: Checkov ${{ env.CHECKOV_VERSION }}
+        id: checkov
+        continue-on-error: true
+        env:
+          BC_SKIP_MAPPING: "TRUE" # sem chamadas à plataforma comercial
+        run: |
+          uv tool run --python 3.12 "checkov==${CHECKOV_VERSION}" \
+            --config-file .checkov.yaml \
+            -o cli -o json --output-file-path "console,$RUNNER_TEMP/checkov.json"
+
+      - name: Monta o resumo
+        if: always()
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/pr_report.py \
+            --check "terraform fmt=${{ steps.fmt.outcome }}" \
+            --check "terraform validate=${{ steps.validate.outcome }}" \
+            --check "tflint=${{ steps.tflint.outcome }}" \
+            --check "terraform test=${{ steps.test.outcome }}" \
+            --check "checkov=${{ steps.checkov.outcome }}" \
+            --checkov-json "$RUNNER_TEMP/checkov.json" \
+            --run-url "$RUN_URL" --sha "$HEAD_SHA" \
+            --output "$RUNNER_TEMP/pr-comment.md"
+          cat "$RUNNER_TEMP/pr-comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # PRs de forks recebem token só leitura: o resumo fica no job summary.
+      - name: Cria ou atualiza o comentário no PR
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          marker='<!-- pr-checks:aws-static-site-terraform -->'
+          comment_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" \
+            | head -n 1)
+          if [ -n "$comment_id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" \
+              -F "body=@$RUNNER_TEMP/pr-comment.md" --jq .html_url
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+              -F "body=@$RUNNER_TEMP/pr-comment.md" --jq .html_url
+          fi
+
+      - name: Gate (falha se algum check falhou)
+        if: always()
+        run: |
+          falhou=0
+          for item in \
+            "terraform fmt=${{ steps.fmt.outcome }}" \
+            "terraform validate=${{ steps.validate.outcome }}" \
+            "tflint=${{ steps.tflint.outcome }}" \
+            "terraform test=${{ steps.test.outcome }}" \
+            "checkov=${{ steps.checkov.outcome }}"; do
+            if [ "${item#*=}" != "success" ]; then
+              echo "::error title=Check falhou::${item%%=*} terminou como '${item#*=}'"
+              falhou=1
+            fi
+          done
+          exit $falhou
