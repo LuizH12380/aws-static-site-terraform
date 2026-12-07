@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Site estático na AWS com Terraform</title>
+  <meta name="description" content="Exemplo de site estático servido por S3 privado e CloudFront, com deploy via GitHub Actions e OIDC.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <header class="hero">
+    <p class="tag">projeto de portfólio</p>
+    <h1>Site estático na AWS, do jeito seguro</h1>
+    <p class="lead">Este site é servido por um bucket S3 <strong>privado</strong> atrás do
+      CloudFront, com HTTPS, cabeçalhos de segurança e deploy pelo GitHub Actions
+      <strong>sem nenhuma chave fixa</strong>.</p>
+  </header>
+
+  <main>
+    <section class="cards" aria-label="Pilares do projeto">
+      <article class="card">
+        <h2>Infraestrutura como código</h2>
+        <p>Tudo em Terraform, num módulo reutilizável (<code>modules/static-site</code>)
+          testado com <code>terraform test</code> e provider simulado.</p>
+      </article>
+      <article class="card">
+        <h2>Menor privilégio</h2>
+        <p>O bucket só aceita leitura assinada pela própria distribuição (Origin Access
+          Control). A role de deploy só lista, grava e apaga objetos deste bucket e
+          invalida esta distribuição.</p>
+      </article>
+      <article class="card">
+        <h2>CI/CD sem segredos</h2>
+        <p>O GitHub Actions troca um token OIDC por credenciais temporárias. A trust
+          policy aceita apenas este repositório na branch <code>main</code>.</p>
+      </article>
+    </section>
+
+    <section class="flow" aria-label="Como funciona o deploy">
+      <h2>Como o deploy acontece</h2>
+      <ol>
+        <li>Push na <code>main</code> e disparo manual do workflow de deploy.</li>
+        <li>O GitHub emite um token OIDC; a AWS devolve credenciais de 1 hora.</li>
+        <li>O script envia os arquivos alterados para o S3 com o <code>Content-Type</code> certo.</li>
+        <li>O CloudFront é invalidado e a nova versão aparece em segundos.</li>
+      </ol>
+    </section>
+  </main>
+
+  <footer>
+    <p>Código aberto sob licença MIT ·
+      <a href="https://github.com/LuizH12380/aws-static-site-terraform">ver no GitHub</a></p>
+  </footer>
+</body>
+</html>
