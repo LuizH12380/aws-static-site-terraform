@@ -1,0 +1,38 @@
+[project]
+name = "aws-static-site-terraform"
+version = "0.1.0"
+description = "Script de deploy e testes do site estático (S3 + CloudFront) provisionado com Terraform."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "boto3>=1.35",
+]
+
+[dependency-groups]
+dev = [
+    "moto[s3,cloudfront]>=5.0",
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["scripts"]
+testpaths = ["tests"]
+markers = [
+    "integration: testes contra a LocalStack (rode com -m integration)",
+]
+addopts = "-ra -m 'not integration'"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S603", "S607"]
