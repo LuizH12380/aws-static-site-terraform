@@ -9,11 +9,12 @@ permissions:
 
 env:
   TF_VERSION: "1.17.3"
+  CHECKOV_VERSION: "3.4.14"
   OPENSPEC_TELEMETRY: "0"
 
 jobs:
   terraform:
-    name: Terraform (fmt, validate, tflint, test)
+    name: Terraform (fmt, validate, tflint, test, Checkov)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +44,11 @@ jobs:
         run: |
           tflint --init
           tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl"
+      - uses: astral-sh/setup-uv@v6
+      - name: Checkov (IaC + workflows)
+        env:
+          BC_SKIP_MAPPING: "TRUE"
+        run: uv tool run --python 3.12 "checkov==${CHECKOV_VERSION}" --config-file .checkov.yaml
 
   python:
     name: Python (ruff + pytest)
