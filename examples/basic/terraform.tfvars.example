@@ -1,0 +1,11 @@
+# Copie para terraform.tfvars (ignorado pelo git) e ajuste.
+bucket_name       = "meu-site-dev-troque-este-sufixo"
+project           = "static-site"
+environment       = "dev"
+aws_region        = "us-east-1"
+github_repository = "seu-usuario/aws-static-site-terraform"
+github_branch     = "main"
+
+# Se a conta já tem o provedor OIDC do GitHub:
+# create_oidc_provider = false
+# oidc_provider_arn    = "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"
