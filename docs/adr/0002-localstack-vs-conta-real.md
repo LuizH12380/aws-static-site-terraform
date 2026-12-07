@@ -15,11 +15,14 @@ ficar pronta para ser aplicada numa conta real.
   `localstack/localstack:4.9`** (a imagem `latest` exige token pago), com
   credenciais falsas (`test`/`test`, região `us-east-1`).
 - O exemplo `examples/basic` tem a variável **`use_localstack`**: quando `true`,
-  o provider aponta os endpoints para a LocalStack e o CloudFront/OIDC são
-  desligados (`create_cdn = false`, `create_github_oidc = false`).
-- O que a LocalStack gratuita não suporta (CloudFront, OAC, response headers
-  policy, provedor OIDC) é validado com `terraform validate` e
-  `terraform test` usando `mock_provider "aws"`.
+  o provider aponta os endpoints (S3, IAM, STS, CloudFront) para a LocalStack e
+  o CloudFront é desligado (`create_cdn = false`). O provedor OIDC e a role de
+  deploy são criados na LocalStack (IAM emulado), mas lá as políticas não são
+  avaliadas e não existe token real do GitHub.
+- O que a LocalStack gratuita não suporta ou não avalia (CloudFront, OAC,
+  response headers policy, efeito real da trust policy OIDC e da política do
+  bucket) é validado com `terraform validate` e `terraform test` usando
+  `mock_provider "aws"`.
 - Um workflow `deploy.yml` para conta real existe, mas só roda manualmente
   (`workflow_dispatch`) e falha com mensagem clara se a variável
   `AWS_ROLE_ARN` não estiver configurada.

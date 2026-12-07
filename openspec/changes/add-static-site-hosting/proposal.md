@@ -13,7 +13,7 @@ para praticar IaC, IAM de menor privilégio e CI/CD.
   - bucket S3 privado (bloqueio de acesso público, `BucketOwnerEnforced`,
     criptografia SSE-S3, versionamento);
   - distribuição CloudFront com Origin Access Control, `redirect-to-https`,
-    TLS 1.2+ e response headers policy (HSTS, CSP, etc.);
+    TLS 1.2+ quando há certificado próprio e response headers policy (HSTS, CSP, etc.);
   - política do bucket que só libera `s3:GetObject` para a distribuição e nega
     acesso sem TLS;
   - provedor OIDC do GitHub (opcional) e IAM role de deploy com trust policy

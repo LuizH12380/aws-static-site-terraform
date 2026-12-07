@@ -28,7 +28,7 @@ Visitante --HTTPS--> CloudFront (headers de segurança) --> S3
    `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` em `bucket/*`;
    `cloudfront:CreateInvalidation` só no ARN da distribuição.
 5. **Flags do módulo:** `create_cdn` e `create_github_oidc` permitem aplicar só
-   a parte S3 na LocalStack gratuita. `create_oidc_provider` evita conflito
+   parte da infraestrutura; na LocalStack gratuita o exemplo desliga só a CDN. `create_oidc_provider` evita conflito
    quando a conta já tem o provedor do GitHub (só pode existir um por URL).
 6. **Cache:** política gerenciada `Managed-CachingOptimized`
    (`658327ea-f89d-4fab-a63d-7e88639e58f6`). O script de deploy define
@@ -36,6 +36,10 @@ Visitante --HTTPS--> CloudFront (headers de segurança) --> S3
    arquivos, e invalida `/*` após o upload.
 7. **Content-Type:** o script usa `mimetypes` com mapa próprio para extensões
    comuns e acrescenta `charset=utf-8` em tipos de texto.
+
+8. **TLS:** com o certificado padrão `*.cloudfront.net` a AWS não permite
+   escolher a versão mínima; com `acm_certificate_arn` o módulo usa
+   `TLSv1.2_2021`.
 
 ## Riscos
 
