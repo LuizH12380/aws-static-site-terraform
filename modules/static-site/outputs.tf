@@ -1,0 +1,39 @@
+output "bucket_name" {
+  description = "Nome do bucket de origem."
+  value       = aws_s3_bucket.this.id
+}
+
+output "bucket_arn" {
+  description = "ARN do bucket de origem."
+  value       = aws_s3_bucket.this.arn
+}
+
+output "distribution_id" {
+  description = "ID da distribuição CloudFront (nulo sem CDN)."
+  value       = var.create_cdn ? aws_cloudfront_distribution.this[0].id : null
+}
+
+output "distribution_arn" {
+  description = "ARN da distribuição CloudFront (nulo sem CDN)."
+  value       = var.create_cdn ? aws_cloudfront_distribution.this[0].arn : null
+}
+
+output "distribution_domain_name" {
+  description = "Domínio *.cloudfront.net da distribuição (nulo sem CDN)."
+  value       = var.create_cdn ? aws_cloudfront_distribution.this[0].domain_name : null
+}
+
+output "site_url" {
+  description = "URL HTTPS do site (nulo sem CDN)."
+  value       = var.create_cdn ? "https://${aws_cloudfront_distribution.this[0].domain_name}" : null
+}
+
+output "deploy_role_arn" {
+  description = "ARN da IAM role a configurar como variável AWS_ROLE_ARN no GitHub (nulo sem OIDC)."
+  value       = var.create_github_oidc ? aws_iam_role.deploy[0].arn : null
+}
+
+output "oidc_provider_arn" {
+  description = "ARN do provedor OIDC do GitHub usado na trust policy."
+  value       = local.oidc_provider_arn
+}
