@@ -37,7 +37,7 @@ jobs:
         with:
           tflint_version: ${{ env.TFLINT_VERSION }}
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
 
       # Cada check tem id próprio e continue-on-error: todos rodam e o
       # resultado (steps.<id>.outcome) vai para o comentário.
