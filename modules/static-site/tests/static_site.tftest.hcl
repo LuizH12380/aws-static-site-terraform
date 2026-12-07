@@ -367,3 +367,45 @@ run "aliases_exigem_certificado" {
 
   expect_failures = [aws_cloudfront_distribution.this]
 }
+
+run "ciclo_de_vida_padrao" {
+  command = apply
+
+  assert {
+    condition     = one(aws_s3_bucket_lifecycle_configuration.this.rule).status == "Enabled"
+    error_message = "A regra de ciclo de vida deve estar habilitada."
+  }
+
+  assert {
+    condition     = one(one(aws_s3_bucket_lifecycle_configuration.this.rule).noncurrent_version_expiration).noncurrent_days == 30
+    error_message = "Versões não atuais devem expirar após 30 dias por padrão."
+  }
+
+  assert {
+    condition     = one(one(aws_s3_bucket_lifecycle_configuration.this.rule).abort_incomplete_multipart_upload).days_after_initiation == 7
+    error_message = "Uploads multipart incompletos devem ser abortados após 7 dias."
+  }
+}
+
+run "ciclo_de_vida_personalizado" {
+  command = apply
+
+  variables {
+    noncurrent_version_expiration_days = 90
+  }
+
+  assert {
+    condition     = one(one(aws_s3_bucket_lifecycle_configuration.this.rule).noncurrent_version_expiration).noncurrent_days == 90
+    error_message = "A retenção de versões não atuais deve seguir a variável."
+  }
+}
+
+run "ciclo_de_vida_invalido" {
+  command = plan
+
+  variables {
+    noncurrent_version_expiration_days = 0
+  }
+
+  expect_failures = [var.noncurrent_version_expiration_days]
+}
