@@ -13,6 +13,11 @@ locals {
 # --- Bucket de origem (sempre privado) ---------------------------------------
 
 resource "aws_s3_bucket" "this" {
+  # Achados do Checkov aceitos de propósito (detalhes no ADR 0004):
+  #checkov:skip=CKV_AWS_18:Bucket só é lido pelo CloudFront via OAC; logs de acesso ficam para o CloudFront (roadmap).
+  #checkov:skip=CKV_AWS_144:Replicação entre regiões dobra o custo; o conteúdo é reconstruível a partir do Git.
+  #checkov:skip=CKV_AWS_145:Conteúdo público servido pelo CloudFront; SSE-S3 basta e SSE-KMS exigiria chave paga e grant ao CloudFront.
+  #checkov:skip=CKV2_AWS_62:Nenhum consumidor de eventos do bucket; notificações não agregam a um site estático.
   bucket        = var.bucket_name
   force_destroy = var.force_destroy
   tags          = local.tags
@@ -51,6 +56,30 @@ resource "aws_s3_bucket_versioning" "this" {
   versioning_configuration {
     status = "Enabled"
   }
+}
+
+# Com versionamento ligado, cada deploy deixa versões antigas: expira depois
+# de N dias e aborta uploads multipart esquecidos (custo de armazenamento).
+resource "aws_s3_bucket_lifecycle_configuration" "this" {
+  bucket = aws_s3_bucket.this.id
+
+  rule {
+    id     = "expira-versoes-antigas"
+    status = "Enabled"
+
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = var.noncurrent_version_expiration_days
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  # A regra só faz sentido depois que o versionamento existe.
+  depends_on = [aws_s3_bucket_versioning.this]
 }
 
 locals {
