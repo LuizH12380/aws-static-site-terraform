@@ -102,6 +102,24 @@ policy) não existe na versão gratuita, e a LocalStack não avalia políticas I
 bucket por padrão. Essas partes são verificadas só por `terraform validate` +
 `terraform test` com `mock_provider`. Detalhes no [ADR 0002](docs/adr/0002-localstack-vs-conta-real.md).
 
+## Checks em pull requests
+
+Todo PR roda o workflow [`pr-checks.yml`](.github/workflows/pr-checks.yml), **sem
+nenhuma credencial AWS**: `terraform fmt -check`, `terraform validate`, `tflint`,
+`terraform test` (com `mock_provider`) e o scanner de IaC **Checkov 3.4.14**
+(Terraform + workflows). O resultado vira **um único comentário** no PR, editado a
+cada push, com a tabela de checks, os achados do Checkov e as supressões com
+justificativa. O job falha se algum check falhar.
+
+Para rodar o mesmo scanner localmente:
+
+```bash
+BC_SKIP_MAPPING=TRUE uv tool run --python 3.12 checkov==3.4.14 --config-file .checkov.yaml
+```
+
+Por que não há `terraform plan` no PR: [ADR 0003](docs/adr/0003-checks-de-pr-sem-credencial-aws.md).
+Achados corrigidos e aceitos: [ADR 0004](docs/adr/0004-achados-de-seguranca-aceitos.md).
+
 ## Exemplo de uso do módulo
 
 ```hcl
