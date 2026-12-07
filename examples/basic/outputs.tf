@@ -1,6 +1,6 @@
 output "bucket_name" {
   description = "Use como variável SITE_BUCKET no GitHub."
-  value = module.static_site.bucket_name
+  value       = module.static_site.bucket_name
 }
 
 output "distribution_id" {
