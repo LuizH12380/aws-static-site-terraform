@@ -130,6 +130,14 @@ def test_bucket_e_privado_e_criptografado(infra, s3):
     assert efeitos == {"Deny"}
 
 
+def test_bucket_expira_versoes_antigas(infra, s3):
+    regras = s3.get_bucket_lifecycle_configuration(Bucket=infra["bucket_name"])["Rules"]
+    assert len(regras) == 1
+    assert regras[0]["Status"] == "Enabled"
+    assert regras[0]["NoncurrentVersionExpiration"]["NoncurrentDays"] == 30
+    assert regras[0]["AbortIncompleteMultipartUpload"]["DaysAfterInitiation"] == 7
+
+
 def test_bucket_tem_tags_padrao(infra, s3):
     tags = {
         t["Key"]: t["Value"] for t in s3.get_bucket_tagging(Bucket=infra["bucket_name"])["TagSet"]
