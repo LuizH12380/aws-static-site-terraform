@@ -1,0 +1,34 @@
+name: Bug
+description: Algo no módulo, no deploy ou nos workflows não funciona como documentado.
+labels: [bug]
+body:
+  - type: textarea
+    id: descricao
+    attributes:
+      label: O que aconteceu
+      description: Comportamento observado e o esperado.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduzir
+    attributes:
+      label: Como reproduzir
+      description: Comandos, variáveis usadas (sem segredos) e saída de erro.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: versoes
+    attributes:
+      label: Versões
+      description: Terraform, provider aws, Python e, se for o caso, LocalStack.
+      placeholder: "Terraform 1.17.3, hashicorp/aws 6.75.0, LocalStack 4.9"
+  - type: dropdown
+    id: ambiente
+    attributes:
+      label: Onde
+      options:
+        - LocalStack
+        - Conta AWS real
+        - GitHub Actions
+        - Só terraform test/validate

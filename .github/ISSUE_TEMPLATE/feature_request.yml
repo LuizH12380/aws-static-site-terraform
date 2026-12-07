@@ -1,0 +1,17 @@
+name: Sugestão
+description: Proponha uma melhoria no módulo, no deploy ou nos checks.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Problema ou motivação
+    validations:
+      required: true
+  - type: textarea
+    id: proposta
+    attributes:
+      label: Proposta
+      description: Inclua impacto de custo e de segurança, se houver.
+    validations:
+      required: true
