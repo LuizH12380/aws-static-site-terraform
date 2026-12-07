@@ -1,0 +1,369 @@
+# Testes do módulo com provider simulado: nada é criado na AWS.
+# Rode com: terraform init && terraform test
+
+mock_provider "aws" {
+  mock_resource "aws_s3_bucket" {
+    defaults = {
+      arn = "arn:aws:s3:::demo-dev-site-example"
+    }
+  }
+
+  mock_resource "aws_cloudfront_distribution" {
+    defaults = {
+      arn         = "arn:aws:cloudfront::111122223333:distribution/EDFDVBD6EXAMPLE"
+      id          = "EDFDVBD6EXAMPLE"
+      domain_name = "d111111abcdef8.cloudfront.net"
+    }
+  }
+
+  mock_resource "aws_iam_openid_connect_provider" {
+    defaults = {
+      arn = "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"
+    }
+  }
+
+  mock_resource "aws_iam_role" {
+    defaults = {
+      arn = "arn:aws:iam::111122223333:role/demo-dev-github-deploy"
+    }
+  }
+}
+
+variables {
+  project           = "demo"
+  environment       = "dev"
+  bucket_name       = "demo-dev-site-example"
+  github_repository = "exemplo/site"
+}
+
+run "bucket_privado" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      aws_s3_bucket_public_access_block.this.block_public_acls,
+      aws_s3_bucket_public_access_block.this.block_public_policy,
+      aws_s3_bucket_public_access_block.this.ignore_public_acls,
+      aws_s3_bucket_public_access_block.this.restrict_public_buckets,
+    ])
+    error_message = "Todo acesso público ao bucket deve ser bloqueado."
+  }
+
+  assert {
+    condition     = one(aws_s3_bucket_ownership_controls.this.rule).object_ownership == "BucketOwnerEnforced"
+    error_message = "ACLs devem ficar desabilitadas (BucketOwnerEnforced)."
+  }
+
+  assert {
+    condition     = one(one(aws_s3_bucket_server_side_encryption_configuration.this.rule).apply_server_side_encryption_by_default).sse_algorithm == "AES256"
+    error_message = "O bucket deve ter criptografia SSE-S3."
+  }
+
+  assert {
+    condition     = one(aws_s3_bucket_versioning.this.versioning_configuration).status == "Enabled"
+    error_message = "O versionamento deve estar habilitado."
+  }
+
+  assert {
+    condition     = aws_s3_bucket.this.tags["project"] == "demo" && aws_s3_bucket.this.tags["env"] == "dev" && aws_s3_bucket.this.tags["managed-by"] == "terraform"
+    error_message = "O bucket deve ter as tags padrão project, env e managed-by."
+  }
+}
+
+run "oac_e_https" {
+  command = apply
+
+  assert {
+    condition     = aws_cloudfront_origin_access_control.this[0].origin_access_control_origin_type == "s3"
+    error_message = "O OAC deve ser do tipo s3."
+  }
+
+  assert {
+    condition     = aws_cloudfront_origin_access_control.this[0].signing_behavior == "always" && aws_cloudfront_origin_access_control.this[0].signing_protocol == "sigv4"
+    error_message = "O OAC deve sempre assinar com SigV4."
+  }
+
+  assert {
+    condition     = one(aws_cloudfront_distribution.this[0].origin).origin_access_control_id == aws_cloudfront_origin_access_control.this[0].id
+    error_message = "A origem da distribuição deve usar o OAC."
+  }
+
+  assert {
+    condition     = one(aws_cloudfront_distribution.this[0].default_cache_behavior).viewer_protocol_policy == "redirect-to-https"
+    error_message = "HTTP deve ser redirecionado para HTTPS."
+  }
+
+  assert {
+    condition     = one(aws_cloudfront_distribution.this[0].default_cache_behavior).response_headers_policy_id == aws_cloudfront_response_headers_policy.security[0].id
+    error_message = "A distribuição deve usar a response headers policy de segurança."
+  }
+
+  assert {
+    condition     = aws_cloudfront_distribution.this[0].default_root_object == "index.html"
+    error_message = "O objeto raiz deve ser index.html."
+  }
+
+  assert {
+    condition     = aws_cloudfront_distribution.this[0].tags["managed-by"] == "terraform"
+    error_message = "A distribuição deve ter as tags padrão."
+  }
+
+  assert {
+    condition     = output.site_url == "https://d111111abcdef8.cloudfront.net"
+    error_message = "site_url deve usar HTTPS e o domínio da distribuição."
+  }
+}
+
+run "cabecalhos_de_seguranca" {
+  command = apply
+
+  assert {
+    condition     = one(one(aws_cloudfront_response_headers_policy.security[0].security_headers_config).strict_transport_security).access_control_max_age_sec >= 31536000
+    error_message = "HSTS deve ter max-age de pelo menos um ano."
+  }
+
+  assert {
+    condition     = one(one(aws_cloudfront_response_headers_policy.security[0].security_headers_config).frame_options).frame_option == "DENY"
+    error_message = "X-Frame-Options deve ser DENY."
+  }
+
+  assert {
+    condition     = one(one(aws_cloudfront_response_headers_policy.security[0].security_headers_config).content_type_options).override
+    error_message = "X-Content-Type-Options (nosniff) deve estar presente."
+  }
+
+  assert {
+    condition     = one(one(aws_cloudfront_response_headers_policy.security[0].security_headers_config).referrer_policy).referrer_policy == "strict-origin-when-cross-origin"
+    error_message = "Referrer-Policy deve ser strict-origin-when-cross-origin."
+  }
+
+  assert {
+    condition     = strcontains(one(one(aws_cloudfront_response_headers_policy.security[0].security_headers_config).content_security_policy).content_security_policy, "default-src 'self'")
+    error_message = "A CSP deve restringir default-src a 'self'."
+  }
+}
+
+run "politica_do_bucket" {
+  command = apply
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement :
+      s.Effect == "Allow"
+      && s.Principal == { Service = "cloudfront.amazonaws.com" }
+      && s.Action == "s3:GetObject"
+      && s.Resource == "arn:aws:s3:::demo-dev-site-example/*"
+      && s.Condition.StringEquals["AWS:SourceArn"] == "arn:aws:cloudfront::111122223333:distribution/EDFDVBD6EXAMPLE"
+    ])
+    error_message = "A política deve liberar s3:GetObject só para o CloudFront da própria distribuição."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement :
+      s.Effect == "Deny" && s.Action == "s3:*" && s.Condition.Bool["aws:SecureTransport"] == "false"
+    ])
+    error_message = "A política deve negar acesso sem TLS."
+  }
+
+  assert {
+    condition     = length([for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement : s if s.Effect == "Allow"]) == 1
+    error_message = "Só deve existir uma declaração Allow (a do CloudFront)."
+  }
+}
+
+run "trust_policy_oidc" {
+  command = apply
+
+  assert {
+    condition     = aws_iam_openid_connect_provider.github[0].url == "https://token.actions.githubusercontent.com"
+    error_message = "O provedor OIDC deve ser o do GitHub Actions."
+  }
+
+  assert {
+    condition     = contains(aws_iam_openid_connect_provider.github[0].client_id_list, "sts.amazonaws.com")
+    error_message = "A audiência do provedor OIDC deve ser sts.amazonaws.com."
+  }
+
+  assert {
+    condition     = length(jsondecode(aws_iam_role.deploy[0].assume_role_policy).Statement) == 1
+    error_message = "A trust policy deve ter uma única declaração."
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role.deploy[0].assume_role_policy).Statement[0].Action == "sts:AssumeRoleWithWebIdentity"
+    error_message = "A trust policy só deve permitir sts:AssumeRoleWithWebIdentity."
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role.deploy[0].assume_role_policy).Statement[0].Principal.Federated == "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"
+    error_message = "A trust policy deve confiar apenas no provedor OIDC do GitHub."
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role.deploy[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:exemplo/site:ref:refs/heads/main"
+    error_message = "A trust policy deve restringir o sub ao repositório e à branch main."
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role.deploy[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:aud"] == "sts.amazonaws.com"
+    error_message = "A trust policy deve exigir aud = sts.amazonaws.com."
+  }
+
+  assert {
+    condition     = !can(jsondecode(aws_iam_role.deploy[0].assume_role_policy).Statement[0].Condition.StringLike)
+    error_message = "A trust policy não deve usar StringLike (curingas)."
+  }
+
+  assert {
+    condition     = output.deploy_role_arn == "arn:aws:iam::111122223333:role/demo-dev-github-deploy"
+    error_message = "O ARN da role deve ser exposto em deploy_role_arn."
+  }
+}
+
+run "permissoes_minimas_de_deploy" {
+  command = apply
+
+  assert {
+    condition = alltrue(flatten([
+      for s in jsondecode(aws_iam_role_policy.deploy[0].policy).Statement : [
+        for a in flatten([s.Action]) : !strcontains(a, "*")
+      ]
+    ]))
+    error_message = "A política de deploy não pode ter curingas em Action."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for s in jsondecode(aws_iam_role_policy.deploy[0].policy).Statement : [
+        for r in flatten([s.Resource]) : r != "*"
+      ]
+    ]))
+    error_message = "A política de deploy não pode usar Resource \"*\"."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.deploy[0].policy).Statement :
+      s.Action == "cloudfront:CreateInvalidation" && s.Resource == "arn:aws:cloudfront::111122223333:distribution/EDFDVBD6EXAMPLE"
+    ])
+    error_message = "A role deve poder invalidar só a própria distribuição."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.deploy[0].policy).Statement :
+      s.Action == "s3:ListBucket" && s.Resource == "arn:aws:s3:::demo-dev-site-example"
+    ])
+    error_message = "A role deve poder listar só o bucket do site."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_iam_role_policy.deploy[0].policy).Statement :
+      toset(s.Action) == toset(["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]) && s.Resource == "arn:aws:s3:::demo-dev-site-example/*"
+      if can(toset(s.Action))
+    ])
+    error_message = "A role deve poder ler, gravar e apagar objetos só do bucket do site."
+  }
+}
+
+run "provedor_oidc_existente" {
+  command = apply
+
+  variables {
+    create_oidc_provider = false
+    oidc_provider_arn    = "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"
+    github_branch        = "release"
+  }
+
+  assert {
+    condition     = length(aws_iam_openid_connect_provider.github) == 0
+    error_message = "Não deve criar outro provedor OIDC quando um ARN é informado."
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role.deploy[0].assume_role_policy).Statement[0].Principal.Federated == var.oidc_provider_arn
+    error_message = "A trust policy deve usar o provedor informado."
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role.deploy[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:exemplo/site:ref:refs/heads/release"
+    error_message = "A trust policy deve respeitar github_branch."
+  }
+}
+
+run "somente_s3_sem_cdn_e_sem_oidc" {
+  command = apply
+
+  variables {
+    create_cdn         = false
+    create_github_oidc = false
+  }
+
+  assert {
+    condition     = length(aws_cloudfront_distribution.this) == 0 && length(aws_cloudfront_origin_access_control.this) == 0
+    error_message = "Sem CDN não deve criar distribuição nem OAC."
+  }
+
+  assert {
+    condition     = length(aws_iam_role.deploy) == 0 && length(aws_iam_openid_connect_provider.github) == 0
+    error_message = "Sem OIDC não deve criar role nem provedor."
+  }
+
+  assert {
+    condition     = length([for s in jsondecode(aws_s3_bucket_policy.this.policy).Statement : s if s.Effect == "Allow"]) == 0
+    error_message = "Sem CDN a política não deve liberar leitura a ninguém."
+  }
+
+  assert {
+    condition     = output.distribution_id == null && output.site_url == null
+    error_message = "Sem CDN as saídas da distribuição devem ser nulas."
+  }
+}
+
+run "sem_cdn_role_nao_invalida" {
+  command = apply
+
+  variables {
+    create_cdn = false
+  }
+
+  assert {
+    condition = !anytrue([
+      for s in jsondecode(aws_iam_role_policy.deploy[0].policy).Statement :
+      contains(flatten([s.Action]), "cloudfront:CreateInvalidation")
+    ])
+    error_message = "Sem CDN a role não precisa de permissão no CloudFront."
+  }
+}
+
+run "repositorio_invalido" {
+  command = plan
+
+  variables {
+    github_repository = "exemplo/*"
+  }
+
+  expect_failures = [var.github_repository]
+}
+
+run "oidc_exige_repositorio" {
+  command = plan
+
+  variables {
+    github_repository = null
+  }
+
+  expect_failures = [aws_iam_role.deploy]
+}
+
+run "aliases_exigem_certificado" {
+  command = plan
+
+  variables {
+    aliases = ["www.example.com"]
+  }
+
+  expect_failures = [aws_cloudfront_distribution.this]
+}
