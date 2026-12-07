@@ -1,0 +1,42 @@
+schema: spec-driven
+
+context: |
+  Language: Portuguese
+  All artifacts must be written in Portuguese.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Projeto: hospedagem de site estático na AWS (S3 privado + CloudFront com OAC,
+  HTTPS e cabeçalhos de segurança) com deploy via GitHub Actions usando OIDC.
+  Stack: Terraform >= 1.9 (testado com 1.17), provider hashicorp/aws ~> 6.0,
+  Python 3.12+ com boto3 para o script de deploy, uv para dependências,
+  pytest + moto (unitários) e LocalStack 4.9 (integração, marcador "integration").
+  Convenções:
+  - Infra em módulo reutilizável modules/static-site; exemplos em examples/.
+  - Nenhum recurso em conta AWS real é criado pelo projeto; CloudFront e OIDC
+    são validados com terraform test + mock_provider (LocalStack gratuita não suporta).
+  - IAM de menor privilégio: sem "*" em Action/Resource quando der.
+  - Tags padrão em tudo: project, env, managed-by=terraform.
+  - Testes antes do código (TDD); testes não usam rede externa.
+  - Commits em português, Conventional Commits.
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing
