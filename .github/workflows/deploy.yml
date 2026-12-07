@@ -1,0 +1,60 @@
+name: Deploy (conta AWS real)
+
+# Só roda manualmente. Antes, aplique o Terraform na sua conta e cadastre em
+# Settings > Secrets and variables > Actions > Variables:
+#   AWS_ROLE_ARN                (saída deploy_role_arn)
+#   SITE_BUCKET                 (saída bucket_name)
+#   CLOUDFRONT_DISTRIBUTION_ID  (saída distribution_id)
+#   AWS_REGION                  (opcional, padrão us-east-1)
+# Não use "environment:" neste job: isso muda o "sub" do token OIDC e a trust
+# policy (restrita a refs/heads/main) passaria a negar o acesso.
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write # necessário para pedir o token OIDC
+  contents: read
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Publicar site
+    runs-on: ubuntu-latest
+    env:
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      SITE_BUCKET: ${{ vars.SITE_BUCKET }}
+      CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+    steps:
+      - name: Confere configuração
+        run: |
+          falhou=0
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error title=Branch não autorizada::O deploy só roda a partir da main (a trust policy OIDC só aceita refs/heads/main). Ref atual: $GITHUB_REF"
+            falhou=1
+          fi
+          for var in AWS_ROLE_ARN SITE_BUCKET CLOUDFRONT_DISTRIBUTION_ID; do
+            if [ -z "${!var}" ]; then
+              echo "::error title=Variável $var ausente::Cadastre a variável de repositório $var (Settings > Secrets and variables > Actions > Variables) com a saída do terraform apply. Veja a seção 'Publicar numa conta real' do README."
+              falhou=1
+            fi
+          done
+          exit $falhou
+
+      - uses: actions/checkout@v4
+
+      - name: Credenciais temporárias via OIDC (sem chave fixa)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          role-session-name: deploy-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --no-dev
+
+      - name: Sync para o S3 + invalidação do CloudFront
+        run: uv run --no-dev python scripts/deploy.py --site-dir site
