@@ -11,7 +11,8 @@
 [![LocalStack](https://img.shields.io/badge/LocalStack-4.9-1D63ED)](docs/adr/0002-localstack-vs-conta-real.md)
 
 Hospedagem de **site estático na AWS** com **S3 privado + CloudFront (Origin Access
-Control)**, HTTPS, cabeçalhos de segurança e **deploy pelo GitHub Actions sem chave
+Control)**, HTTPS, cabeçalhos de segurança, **logs de acesso e alarme de erros 5xx**
+e **deploy pelo GitHub Actions sem chave
 fixa** (OIDC + IAM role restrita ao repositório e à branch `main`). Tudo em
 **Terraform**, num módulo reutilizável (`modules/static-site`) com um exemplo
 pronto (`examples/basic`).
@@ -24,10 +25,12 @@ pronto (`examples/basic`).
 
 - **S3 privado + CloudFront com OAC**, HTTPS obrigatório e cabeçalhos de segurança (HSTS, CSP).
 - **Deploy sem chave fixa:** GitHub Actions → OIDC → IAM role restrita ao repositório e à `main`.
-- **IaC testada sem AWS:** 15 runs de `terraform test` com `mock_provider`, pytest + moto e
+- **Observabilidade barata e opcional:** logs de acesso do CloudFront e do S3 num bucket
+  próprio com retenção, e alarme CloudWatch da taxa de erros 5xx com aviso por e-mail (SNS).
+- **IaC testada sem AWS:** 29 runs de `terraform test` com `mock_provider`, pytest + moto e
   `terraform apply` real na LocalStack 4.9 no CI.
 - **Checks em todo PR com comentário-resumo:** fmt, validate, tflint, testes e **Checkov**;
-  0 achados abertos, 1 corrigido e 9 aceitos com justificativa no código
+  0 achados abertos, 3 corrigidos e 14 aceitos com justificativa no código
   ([exemplo no PR #1](https://github.com/LuizH12380/aws-static-site-terraform/pull/1)).
 - **Spec-driven:** requisitos em [OpenSpec](openspec/specs/) e decisões em [ADRs](docs/adr/README.md).
 
@@ -58,6 +61,11 @@ flowchart LR
     GH -- "3. scripts/deploy.py<br/>PutObject / DeleteObject" --> S3
     GH -- "4. CreateInvalidation /*" --> CF
     STS -. "trust policy" .- R[IAM role de deploy<br/>menor privilégio]
+
+    CF -- "logs padrão<br/>cloudfront/" --> LG[(S3 de logs<br/>retenção N dias)]
+    S3 -- "server access logs<br/>s3/" --> LG
+    CF -. "5xxErrorRate" .-> AL[Alarme CloudWatch<br/>us-east-1]
+    AL -. "opcional" .-> SNS[SNS → e-mail]
 ```
 
 O que o módulo cria:
@@ -71,6 +79,9 @@ O que o módulo cria:
 | `aws_cloudfront_response_headers_policy` | HSTS (2 anos), CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy` |
 | `aws_iam_openid_connect_provider` (opcional) | `token.actions.githubusercontent.com`, audiência `sts.amazonaws.com` |
 | `aws_iam_role` + `aws_iam_role_policy` | trust com `StringEquals` em `aud` e `sub` (repo + branch); permissões mínimas |
+| `aws_s3_bucket.logs` + ACL, política e ciclo de vida (`enable_access_logs`) | bucket `<bucket_name>-logs` privado, SSE-S3; recebe os logs do CloudFront (`cloudfront/`) e do bucket de origem (`s3/`); apaga após `access_logs_retention_days` |
+| `aws_cloudwatch_metric_alarm` (`create_5xx_alarm`) | `AWS/CloudFront` `5xxErrorRate` > `alarm_5xx_threshold`% em `us-east-1`, sem dados = OK |
+| `aws_sns_topic` + assinatura (opcional, `alarm_email`) | aviso por e-mail ao disparar e ao normalizar; ou use `alarm_sns_topic_arn` |
 
 Todos os recursos que aceitam tags recebem `project`, `env` e `managed-by=terraform`.
 
@@ -126,25 +137,40 @@ tests/static_site.tftest.hcl... in progress
   run "ciclo_de_vida_padrao"... pass
   run "ciclo_de_vida_personalizado"... pass
   run "ciclo_de_vida_invalido"... pass
+  run "logs_de_acesso_padrao"... pass
+  run "logs_de_acesso_personalizados"... pass
+  run "logs_de_acesso_desligados"... pass
+  run "logs_sem_cdn_so_do_s3"... pass
+  run "retencao_de_logs_invalida"... pass
+  run "nome_do_bucket_de_logs_longo_demais"... pass
+  run "alarme_5xx_padrao"... pass
+  run "alarme_5xx_com_email"... pass
+  run "alarme_5xx_com_topico_existente"... pass
+  run "alarme_5xx_desligado"... pass
+  run "alarme_5xx_sem_cdn"... pass
+  run "limite_do_alarme_invalido"... pass
+  run "email_do_alarme_invalido"... pass
+  run "topico_do_alarme_fora_de_us_east_1"... pass
 tests/static_site.tftest.hcl... tearing down
 tests/static_site.tftest.hcl... pass
 
-Success! 15 passed, 0 failed.
+Success! 29 passed, 0 failed.
 ```
 
 ### O que cada camada de teste cobre
 
 | Camada | Ferramenta | Cobre |
 |---|---|---|
-| Módulo | `terraform test` + `mock_provider` (15 runs) | bucket privado, ciclo de vida, OAC, política do bucket, HTTPS, headers, trust policy OIDC, permissões sem curinga, validações |
-| Exemplo | `terraform test` + `mock_provider` | modo conta real (com CDN) e modo LocalStack (sem CDN) |
+| Módulo | `terraform test` + `mock_provider` (29 runs) | bucket privado, ciclo de vida, OAC, política do bucket, HTTPS, headers, trust policy OIDC, permissões sem curinga, logs de acesso, alarme 5xx e SNS, validações |
+| Exemplo | `terraform test` + `mock_provider` | modo conta real (com CDN, logs e alarme), alarme com e-mail sem logs e modo LocalStack (sem CDN) |
 | Script de deploy | pytest + moto | content-type, cache-control, sync incremental, remoção de órfãos, dry-run, invalidação, erros |
 | Relatório do PR | pytest | leitura do JSON do Checkov, contagens, supressões sem motivo, marcador do comentário, limite de achados |
 | Segurança de IaC | Checkov 3.4.14 | regras de Terraform e de GitHub Actions; supressões só com justificativa |
-| Integração | pytest + LocalStack 4.9 | `terraform apply` real do exemplo, bloqueio público, criptografia, ciclo de vida, tags, trust policy, upload, `Content-Type`, sync incremental, `terraform destroy` |
+| Integração | pytest + LocalStack 4.9 | `terraform apply` real do exemplo, bloqueio público, criptografia, ciclo de vida, tags, trust policy, bucket de logs (ACL, política, retenção) e logging do bucket de origem, upload, `Content-Type`, sync incremental, `terraform destroy` |
 
 **Limites da LocalStack gratuita:** CloudFront (distribuição, OAC e response headers
-policy) não existe na versão gratuita, e a LocalStack não avalia políticas IAM nem de
+policy) não existe na versão gratuita, por isso o `logging_config` da distribuição e o
+alarme 5xx (que depende dela) são verificados só com `mock_provider`; a LocalStack não avalia políticas IAM nem de
 bucket por padrão. Essas partes são verificadas só por `terraform validate` +
 `terraform test` com `mock_provider`. Detalhes no [ADR 0002](docs/adr/0002-localstack-vs-conta-real.md).
 
@@ -217,10 +243,36 @@ module "site" {
   # Se a conta já tem o provedor OIDC do GitHub:
   # create_oidc_provider = false
   # oidc_provider_arn    = "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"
+
+  # Observabilidade (v0.3.0) — ligada por padrão, desligue para custo zero:
+  # enable_access_logs         = true   # bucket meu-blog-prod-7f3a9c-logs
+  # access_logs_retention_days = 90
+  # create_5xx_alarm           = true
+  # alarm_5xx_threshold        = 5      # % de respostas 5xx (média de 5 min)
+  alarm_email = "voce@example.com"      # cria tópico SNS; confirme o e-mail recebido
 }
 ```
 
-Saídas principais: `bucket_name`, `distribution_id`, `site_url`, `deploy_role_arn`.
+Saídas principais: `bucket_name`, `distribution_id`, `site_url`, `deploy_role_arn`,
+`access_logs_bucket_name`, `alarm_5xx_arn` e `alarm_topic_arn`.
+
+### Logs de acesso e alarme de erros 5xx
+
+| Variável | Padrão | O que faz | Custo |
+|---|---|---|---|
+| `enable_access_logs` | `true` | cria o bucket de logs e liga os logs padrão do CloudFront e os logs de acesso do bucket de origem | entrega gratuita; só armazenamento S3 (centavos em baixo tráfego) |
+| `access_logs_bucket_name` | `null` | nome do bucket de logs (nulo = `<bucket_name>-logs`) | — |
+| `access_logs_retention_days` | `90` | dias até apagar os logs | menos dias, menos armazenamento |
+| `create_5xx_alarm` | `true` | alarme da taxa de erros 5xx (só com `create_cdn = true`) | US$ 0,10/mês fora dos 10 alarmes gratuitos |
+| `alarm_5xx_threshold` / `alarm_5xx_evaluation_periods` | `5` / `3` | dispara com média > 5% em 3 períodos seguidos de 5 min | — |
+| `alarm_email` | `null` | cria tópico SNS com assinatura por e-mail | 1.000 e-mails/mês gratuitos |
+| `alarm_sns_topic_arn` | `null` | usa um tópico SNS existente em `us-east-1` | — |
+
+O alarme e o tópico são criados sempre em **`us-east-1`** (argumento `region` do
+provider AWS 6.x), onde o CloudFront publica as métricas, qualquer que seja a região
+do provider. Os logs do CloudFront exigem ACL no bucket de destino; por isso o bucket
+de logs usa `BucketOwnerPreferred` (o do site continua sem ACL). Decisões no
+[ADR 0005](docs/adr/0005-logs-de-acesso-e-alarme-5xx.md).
 
 ### Script de deploy
 
@@ -305,7 +357,9 @@ gratuito permanente (1 TB de saída e 10 milhões de requisições por mês); IA
 provedor OIDC não são cobrados; o S3 de um site de poucos KB custa frações de centavo
 (armazenamento + requisições do deploy); até 1.000 caminhos de invalidação por mês são
 grátis e o deploy usa um (`/*`). Preços e regras do nível gratuito mudam: confira a
-calculadora da AWS antes.
+calculadora da AWS antes. Logs de acesso e alarme 5xx (ligados por padrão) somam o
+armazenamento dos logs e, se a conta já usa os 10 alarmes gratuitos, US$ 0,10/mês;
+desligue com `enable_access_logs = false` e `create_5xx_alarm = false`.
 
 ## Estrutura de pastas
 
@@ -315,6 +369,8 @@ calculadora da AWS antes.
 │   ├── main.tf                 # bucket privado + política
 │   ├── cdn.tf                  # CloudFront, OAC, headers de segurança
 │   ├── oidc.tf                 # provedor OIDC + role de deploy
+│   ├── logs.tf                 # bucket de logs de acesso (CloudFront + S3)
+│   ├── alarms.tf               # alarme 5xx (us-east-1) + SNS opcional
 │   ├── variables.tf / outputs.tf / versions.tf
 │   └── tests/                  # terraform test com mock_provider
 ├── examples/basic/             # exemplo com flag use_localstack (+ tests/)
@@ -334,7 +390,8 @@ calculadora da AWS antes.
 - ADRs: [docs/adr/](docs/adr/README.md) — [0001 Escolha de stack](docs/adr/0001-escolha-de-stack.md),
   [0002 LocalStack vs conta real](docs/adr/0002-localstack-vs-conta-real.md),
   [0003 Checks de PR sem credencial AWS](docs/adr/0003-checks-de-pr-sem-credencial-aws.md),
-  [0004 Achados do Checkov](docs/adr/0004-achados-de-seguranca-aceitos.md)
+  [0004 Achados do Checkov](docs/adr/0004-achados-de-seguranca-aceitos.md),
+  [0005 Logs de acesso e alarme 5xx](docs/adr/0005-logs-de-acesso-e-alarme-5xx.md)
 - Especificação (OpenSpec): [openspec/](openspec/) — specs vivas em
   [static-site-hosting](openspec/specs/static-site-hosting/spec.md) e
   [pr-quality-checks](openspec/specs/pr-quality-checks/spec.md)
@@ -344,8 +401,8 @@ calculadora da AWS antes.
 
 - [x] Checks de PR (fmt, validate, tflint, test, Checkov) com comentário-resumo — v0.2.0
 - [x] Ciclo de vida do bucket (expira versões antigas) — v0.2.0
+- [x] Logs de acesso do CloudFront e alarme de erros 5xx (remove as supressões `CKV_AWS_86`/`CKV_AWS_18`) — v0.3.0
 - [ ] `terraform plan` contra uma conta real no PR (role OIDC só leitura), quando houver conta
-- [ ] Logs de acesso do CloudFront e alarme de erros 5xx (remove as supressões `CKV_AWS_86`/`CKV_AWS_18`)
 - [ ] Domínio próprio com Route 53 + ACM no exemplo
 - [ ] Ambiente de preview por pull request
 
