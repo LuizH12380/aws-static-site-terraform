@@ -37,3 +37,8 @@ output "oidc_provider_arn" {
   description = "ARN do provedor OIDC do GitHub usado na trust policy."
   value       = local.oidc_provider_arn
 }
+
+output "access_logs_bucket_name" {
+  description = "Nome do bucket de logs de acesso (nulo com enable_access_logs = false)."
+  value       = var.enable_access_logs ? aws_s3_bucket.logs[0].bucket : null
+}
