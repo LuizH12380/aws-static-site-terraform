@@ -721,3 +721,13 @@ run "email_do_alarme_invalido" {
 
   expect_failures = [var.alarm_email]
 }
+
+run "topico_do_alarme_fora_de_us_east_1" {
+  command = plan
+
+  variables {
+    alarm_sns_topic_arn = "arn:aws:sns:sa-east-1:111122223333:existente"
+  }
+
+  expect_failures = [var.alarm_sns_topic_arn]
+}

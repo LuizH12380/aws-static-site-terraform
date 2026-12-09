@@ -42,3 +42,13 @@ output "access_logs_bucket_name" {
   description = "Nome do bucket de logs de acesso (nulo com enable_access_logs = false)."
   value       = var.enable_access_logs ? aws_s3_bucket.logs[0].bucket : null
 }
+
+output "alarm_5xx_arn" {
+  description = "ARN do alarme de erros 5xx (nulo sem CDN ou com create_5xx_alarm = false)."
+  value       = local.create_5xx_alarm ? aws_cloudwatch_metric_alarm.cloudfront_5xx[0].arn : null
+}
+
+output "alarm_topic_arn" {
+  description = "ARN do tópico SNS criado para o alarme (nulo sem alarm_email)."
+  value       = local.create_topic ? aws_sns_topic.alarms[0].arn : null
+}

@@ -131,6 +131,58 @@ variable "content_security_policy" {
   default     = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 }
 
+# --- Alarme de erros 5xx ------------------------------------------------------
+
+variable "create_5xx_alarm" {
+  description = "Cria alarme CloudWatch (us-east-1) da taxa de erros 5xx do CloudFront. Só vale com create_cdn = true. Custo: US$ 0,10/mês por alarme fora do nível gratuito (10 alarmes)."
+  type        = bool
+  default     = true
+}
+
+variable "alarm_5xx_threshold" {
+  description = "Porcentagem média de respostas 5xx que dispara o alarme."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.alarm_5xx_threshold > 0 && var.alarm_5xx_threshold <= 100
+    error_message = "alarm_5xx_threshold deve estar no intervalo (0, 100]."
+  }
+}
+
+variable "alarm_5xx_evaluation_periods" {
+  description = "Quantos períodos seguidos de 5 minutos acima do limite disparam o alarme."
+  type        = number
+  default     = 3
+
+  validation {
+    condition     = var.alarm_5xx_evaluation_periods >= 1 && floor(var.alarm_5xx_evaluation_periods) == var.alarm_5xx_evaluation_periods
+    error_message = "alarm_5xx_evaluation_periods deve ser um inteiro maior ou igual a 1."
+  }
+}
+
+variable "alarm_email" {
+  description = "E-mail para notificar o alarme. Se informado, cria um tópico SNS com assinatura por e-mail (confirme o e-mail recebido)."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.alarm_email == null || can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alarm_email))
+    error_message = "alarm_email deve ser um endereço de e-mail válido."
+  }
+}
+
+variable "alarm_sns_topic_arn" {
+  description = "ARN de um tópico SNS existente (em us-east-1) para notificar o alarme."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.alarm_sns_topic_arn == null || can(regex("^arn:aws[a-z-]*:sns:us-east-1:[0-9]{12}:[A-Za-z0-9_-]+$", var.alarm_sns_topic_arn))
+    error_message = "alarm_sns_topic_arn deve ser o ARN de um tópico SNS em us-east-1."
+  }
+}
+
 # --- Deploy via GitHub OIDC --------------------------------------------------
 
 variable "create_github_oidc" {
