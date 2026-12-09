@@ -7,6 +7,33 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [0.3.0] - 2026-12-09
+
+### Adicionado
+
+- Bucket S3 de logs de acesso (`enable_access_logs`, padrão `true`): privado,
+  SSE-S3, ciclo de vida que apaga os logs após `access_logs_retention_days`
+  (padrão 90) e nome configurável (`access_logs_bucket_name`, padrão
+  `<bucket_name>-logs`). Recebe os logs padrão do CloudFront (prefixo
+  `cloudfront/`) e os logs de acesso do bucket de origem (prefixo `s3/`).
+- Alarme CloudWatch da taxa de erros 5xx do CloudFront (`create_5xx_alarm`,
+  padrão `true`), sempre em `us-east-1`, com `alarm_5xx_threshold` e
+  `alarm_5xx_evaluation_periods` configuráveis.
+- Notificação opcional do alarme: `alarm_email` cria tópico SNS com assinatura
+  por e-mail; `alarm_sns_topic_arn` reaproveita um tópico existente.
+- Saídas `access_logs_bucket_name`, `alarm_5xx_arn` e `alarm_topic_arn` no
+  módulo e no `examples/basic`, que também expõe as novas variáveis.
+- ADR 0005 e testes (`terraform test` e integração na LocalStack) para os
+  recursos novos.
+
+### Alterado
+
+- Removidas as supressões do Checkov `CKV_AWS_86` (logs do CloudFront) e
+  `CKV_AWS_18` (logs do bucket de origem), agora atendidas. O bucket de logs e o
+  tópico SNS têm supressões próprias justificadas (ADR 0004 atualizado).
+- O provider do `examples/basic` aponta CloudWatch e SNS para a LocalStack no
+  modo `use_localstack`.
+
 ## [0.2.0] - 2026-12-07
 
 ### Adicionado
@@ -49,6 +76,7 @@ e o projeto usa [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - CI (`ci.yml`) e workflow manual de deploy (`deploy.yml`) via OIDC.
 - ADRs 0001 e 0002 e spec OpenSpec `static-site-hosting`.
 
-[Não lançado]: https://github.com/LuizH12380/aws-static-site-terraform/compare/v0.2.0...HEAD
+[Não lançado]: https://github.com/LuizH12380/aws-static-site-terraform/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/LuizH12380/aws-static-site-terraform/releases/tag/v0.3.0
 [0.2.0]: https://github.com/LuizH12380/aws-static-site-terraform/releases/tag/v0.2.0
 [0.1.0]: https://github.com/LuizH12380/aws-static-site-terraform/tree/560ab0a
