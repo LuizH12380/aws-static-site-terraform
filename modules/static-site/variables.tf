@@ -52,6 +52,36 @@ variable "noncurrent_version_expiration_days" {
   }
 }
 
+# --- Logs de acesso -----------------------------------------------------------
+
+variable "enable_access_logs" {
+  description = "Cria o bucket de logs e liga os logs padrão do CloudFront e os logs de acesso do bucket de origem. Custo: só o armazenamento no S3."
+  type        = bool
+  default     = true
+}
+
+variable "access_logs_bucket_name" {
+  description = "Nome do bucket de logs. Nulo = \"<bucket_name>-logs\"."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.access_logs_bucket_name == null || can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.access_logs_bucket_name))
+    error_message = "access_logs_bucket_name deve seguir as regras de nome de bucket S3."
+  }
+}
+
+variable "access_logs_retention_days" {
+  description = "Dias até apagar os logs de acesso."
+  type        = number
+  default     = 90
+
+  validation {
+    condition     = var.access_logs_retention_days >= 1 && floor(var.access_logs_retention_days) == var.access_logs_retention_days
+    error_message = "access_logs_retention_days deve ser um inteiro maior ou igual a 1."
+  }
+}
+
 # --- CDN -------------------------------------------------------------------
 
 variable "create_cdn" {

@@ -14,7 +14,6 @@ locals {
 
 resource "aws_s3_bucket" "this" {
   # Achados do Checkov aceitos de propósito (detalhes no ADR 0004):
-  #checkov:skip=CKV_AWS_18:Bucket só é lido pelo CloudFront via OAC; logs de acesso ficam para o CloudFront (roadmap).
   #checkov:skip=CKV_AWS_144:Replicação entre regiões dobra o custo; o conteúdo é reconstruível a partir do Git.
   #checkov:skip=CKV_AWS_145:Conteúdo público servido pelo CloudFront; SSE-S3 basta e SSE-KMS exigiria chave paga e grant ao CloudFront.
   #checkov:skip=CKV2_AWS_62:Nenhum consumidor de eventos do bucket; notificações não agregam a um site estático.

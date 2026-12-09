@@ -62,7 +62,6 @@ resource "aws_cloudfront_distribution" "this" {
   # Achados do Checkov aceitos de propósito (detalhes no ADR 0004):
   #checkov:skip=CKV_AWS_68:WAF custa a partir de ~US$ 5/mês + regras; site estático sem formulário nem backend.
   #checkov:skip=CKV2_AWS_47:Depende do WAF (CKV_AWS_68); não há backend Java exposto ao Log4j.
-  #checkov:skip=CKV_AWS_86:Logs de acesso exigem bucket extra com ACL ou entrega via CloudWatch; está no roadmap.
   #checkov:skip=CKV_AWS_310:Failover de origem exige segundo bucket em outra região; S3 já tem 99,99% de disponibilidade.
   #checkov:skip=CKV_AWS_374:Site público para qualquer país; restrição geográfica não se aplica.
   count = var.create_cdn ? 1 : 0
@@ -105,6 +104,17 @@ resource "aws_cloudfront_distribution" "this" {
     response_code         = 404
     response_page_path    = "/${var.error_document}"
     error_caching_min_ttl = 60
+  }
+
+  # Logs padrão (gratuitos na entrega; paga-se o armazenamento). Corrige CKV_AWS_86.
+  dynamic "logging_config" {
+    for_each = var.enable_access_logs ? [1] : []
+
+    content {
+      bucket          = aws_s3_bucket.logs[0].bucket_domain_name
+      prefix          = "cloudfront/"
+      include_cookies = false
+    }
   }
 
   restrictions {
