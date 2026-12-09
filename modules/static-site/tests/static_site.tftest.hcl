@@ -22,6 +22,18 @@ mock_provider "aws" {
     }
   }
 
+  mock_resource "aws_sns_topic" {
+    defaults = {
+      arn = "arn:aws:sns:us-east-1:111122223333:demo-dev-alarmes"
+    }
+  }
+
+  mock_resource "aws_cloudwatch_metric_alarm" {
+    defaults = {
+      arn = "arn:aws:cloudwatch:us-east-1:111122223333:alarm:demo-dev-cloudfront-5xx"
+    }
+  }
+
   mock_resource "aws_iam_role" {
     defaults = {
       arn = "arn:aws:iam::111122223333:role/demo-dev-github-deploy"
@@ -555,4 +567,157 @@ run "nome_do_bucket_de_logs_longo_demais" {
   }
 
   expect_failures = [aws_s3_bucket.logs]
+}
+
+# --- Alarme de erros 5xx (v0.3.0) ----------------------------------------------
+
+run "alarme_5xx_padrao" {
+  command = apply
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.cloudfront_5xx[0].region == "us-east-1"
+    error_message = "As métricas do CloudFront só existem em us-east-1: o alarme deve ficar lá."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.cloudfront_5xx[0].namespace == "AWS/CloudFront" &&
+      aws_cloudwatch_metric_alarm.cloudfront_5xx[0].metric_name == "5xxErrorRate" &&
+      aws_cloudwatch_metric_alarm.cloudfront_5xx[0].statistic == "Average" &&
+      aws_cloudwatch_metric_alarm.cloudfront_5xx[0].comparison_operator == "GreaterThanThreshold"
+    )
+    error_message = "O alarme deve olhar a média de AWS/CloudFront 5xxErrorRate acima do limite."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.cloudfront_5xx[0].dimensions == tomap({ DistributionId = "EDFDVBD6EXAMPLE", Region = "Global" })
+    error_message = "O alarme deve usar as dimensões DistributionId da distribuição e Region=Global."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.cloudfront_5xx[0].threshold == 5 && aws_cloudwatch_metric_alarm.cloudfront_5xx[0].evaluation_periods == 3 && aws_cloudwatch_metric_alarm.cloudfront_5xx[0].period == 300
+    error_message = "Por padrão o alarme dispara com mais de 5% em 3 períodos de 5 minutos."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.cloudfront_5xx[0].treat_missing_data == "notBreaching"
+    error_message = "Sem tráfego (sem dados) o alarme não deve disparar."
+  }
+
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.cloudfront_5xx[0].alarm_actions) == 0 && length(aws_sns_topic.alarms) == 0
+    error_message = "Sem alarm_email nem alarm_sns_topic_arn não deve haver tópico nem ações."
+  }
+
+  assert {
+    condition     = output.alarm_5xx_arn != null && output.alarm_topic_arn == null
+    error_message = "Saídas: ARN do alarme preenchido e tópico nulo."
+  }
+}
+
+run "alarme_5xx_com_email" {
+  command = apply
+
+  variables {
+    alarm_email = "ops@example.com"
+  }
+
+  assert {
+    condition     = aws_sns_topic.alarms[0].region == "us-east-1"
+    error_message = "O tópico deve ficar na mesma região do alarme."
+  }
+
+  assert {
+    condition     = aws_sns_topic_subscription.alarm_email[0].protocol == "email" && aws_sns_topic_subscription.alarm_email[0].endpoint == "ops@example.com"
+    error_message = "Deve existir assinatura por e-mail para alarm_email."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.cloudfront_5xx[0].alarm_actions == toset([aws_sns_topic.alarms[0].arn]) &&
+      aws_cloudwatch_metric_alarm.cloudfront_5xx[0].ok_actions == toset([aws_sns_topic.alarms[0].arn])
+    )
+    error_message = "O alarme deve notificar o tópico criado ao disparar e ao voltar ao normal."
+  }
+
+  assert {
+    condition     = output.alarm_topic_arn == aws_sns_topic.alarms[0].arn
+    error_message = "A saída alarm_topic_arn deve trazer o tópico criado."
+  }
+}
+
+run "alarme_5xx_com_topico_existente" {
+  command = apply
+
+  variables {
+    alarm_sns_topic_arn = "arn:aws:sns:us-east-1:111122223333:existente"
+    alarm_5xx_threshold = 1
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.cloudfront_5xx[0].alarm_actions == toset(["arn:aws:sns:us-east-1:111122223333:existente"])
+    error_message = "O alarme deve notificar o tópico informado."
+  }
+
+  assert {
+    condition     = length(aws_sns_topic.alarms) == 0
+    error_message = "Com tópico existente nenhum tópico deve ser criado."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.cloudfront_5xx[0].threshold == 1
+    error_message = "O limite deve seguir alarm_5xx_threshold."
+  }
+}
+
+run "alarme_5xx_desligado" {
+  command = apply
+
+  variables {
+    create_5xx_alarm = false
+    alarm_email      = "ops@example.com"
+  }
+
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.cloudfront_5xx) == 0 && length(aws_sns_topic.alarms) == 0
+    error_message = "Com create_5xx_alarm = false não deve existir alarme nem tópico."
+  }
+
+  assert {
+    condition     = output.alarm_5xx_arn == null
+    error_message = "Sem alarme a saída alarm_5xx_arn deve ser nula."
+  }
+}
+
+run "alarme_5xx_sem_cdn" {
+  command = apply
+
+  variables {
+    create_cdn = false
+  }
+
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.cloudfront_5xx) == 0
+    error_message = "Sem CDN não há métrica: o alarme não deve ser criado."
+  }
+}
+
+run "limite_do_alarme_invalido" {
+  command = plan
+
+  variables {
+    alarm_5xx_threshold = 0
+  }
+
+  expect_failures = [var.alarm_5xx_threshold]
+}
+
+run "email_do_alarme_invalido" {
+  command = plan
+
+  variables {
+    alarm_email = "nao-e-email"
+  }
+
+  expect_failures = [var.alarm_email]
 }
