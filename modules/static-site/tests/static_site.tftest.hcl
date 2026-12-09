@@ -409,3 +409,150 @@ run "ciclo_de_vida_invalido" {
 
   expect_failures = [var.noncurrent_version_expiration_days]
 }
+
+# --- Logs de acesso (v0.3.0) ---------------------------------------------------
+
+run "logs_de_acesso_padrao" {
+  command = apply
+
+  assert {
+    condition     = aws_s3_bucket.logs[0].bucket == "demo-dev-site-example-logs"
+    error_message = "O bucket de logs deve se chamar <bucket_name>-logs por padrão."
+  }
+
+  assert {
+    condition = alltrue([
+      aws_s3_bucket_public_access_block.logs[0].block_public_acls,
+      aws_s3_bucket_public_access_block.logs[0].block_public_policy,
+      aws_s3_bucket_public_access_block.logs[0].ignore_public_acls,
+      aws_s3_bucket_public_access_block.logs[0].restrict_public_buckets,
+    ])
+    error_message = "O bucket de logs deve bloquear todo acesso público."
+  }
+
+  assert {
+    condition     = one(one(aws_s3_bucket_server_side_encryption_configuration.logs[0].rule).apply_server_side_encryption_by_default).sse_algorithm == "AES256"
+    error_message = "O bucket de logs deve usar SSE-S3 (exigido pelos logs de acesso do S3)."
+  }
+
+  assert {
+    condition     = one(aws_s3_bucket_ownership_controls.logs[0].rule).object_ownership == "BucketOwnerPreferred"
+    error_message = "Os logs padrão do CloudFront exigem ACL habilitada (BucketOwnerPreferred)."
+  }
+
+  assert {
+    condition = contains([
+      for g in one(aws_s3_bucket_acl.logs[0].access_control_policy).grant : one(g.grantee).id
+      if g.permission == "FULL_CONTROL"
+    ], "c4c1ede66af53448b93c283ce9448c4ba468c9432aa01d700d3878632f77d2d0")
+    error_message = "A conta awslogsdelivery do CloudFront precisa de FULL_CONTROL no bucket de logs."
+  }
+
+  assert {
+    condition     = one(aws_cloudfront_distribution.this[0].logging_config).bucket == aws_s3_bucket.logs[0].bucket_domain_name
+    error_message = "A distribuição deve enviar os logs para o bucket de logs."
+  }
+
+  assert {
+    condition     = one(aws_cloudfront_distribution.this[0].logging_config).prefix == "cloudfront/" && !one(aws_cloudfront_distribution.this[0].logging_config).include_cookies
+    error_message = "Logs do CloudFront devem usar o prefixo cloudfront/ e não incluir cookies."
+  }
+
+  assert {
+    condition     = aws_s3_bucket_logging.this[0].target_bucket == aws_s3_bucket.logs[0].id && aws_s3_bucket_logging.this[0].target_prefix == "s3/"
+    error_message = "O bucket de origem deve enviar seus logs de acesso ao bucket de logs com prefixo s3/."
+  }
+
+  assert {
+    condition     = one(aws_s3_bucket_lifecycle_configuration.logs[0].rule).status == "Enabled" && one(one(aws_s3_bucket_lifecycle_configuration.logs[0].rule).expiration).days == 90
+    error_message = "Os logs devem expirar após 90 dias por padrão."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in jsondecode(aws_s3_bucket_policy.logs[0].policy).Statement :
+      s.Effect == "Allow" && s.Principal.Service == "logging.s3.amazonaws.com" && s.Condition.ArnLike["aws:SourceArn"] == aws_s3_bucket.this.arn
+    ])
+    error_message = "A política do bucket de logs deve aceitar logs do S3 só do bucket de origem."
+  }
+
+  assert {
+    condition     = output.access_logs_bucket_name == "demo-dev-site-example-logs"
+    error_message = "A saída access_logs_bucket_name deve trazer o nome do bucket de logs."
+  }
+}
+
+run "logs_de_acesso_personalizados" {
+  command = apply
+
+  variables {
+    access_logs_bucket_name    = "meus-logs-demo"
+    access_logs_retention_days = 30
+  }
+
+  assert {
+    condition     = aws_s3_bucket.logs[0].bucket == "meus-logs-demo"
+    error_message = "access_logs_bucket_name deve definir o nome do bucket de logs."
+  }
+
+  assert {
+    condition     = one(one(aws_s3_bucket_lifecycle_configuration.logs[0].rule).expiration).days == 30
+    error_message = "A retenção dos logs deve seguir access_logs_retention_days."
+  }
+}
+
+run "logs_de_acesso_desligados" {
+  command = apply
+
+  variables {
+    enable_access_logs = false
+  }
+
+  assert {
+    condition     = length(aws_s3_bucket.logs) == 0 && length(aws_s3_bucket_logging.this) == 0
+    error_message = "Sem logs não deve existir bucket de logs nem logging no bucket de origem."
+  }
+
+  assert {
+    condition     = length(aws_cloudfront_distribution.this[0].logging_config) == 0
+    error_message = "Sem logs a distribuição não deve ter logging_config."
+  }
+
+  assert {
+    condition     = output.access_logs_bucket_name == null
+    error_message = "Sem logs a saída access_logs_bucket_name deve ser nula."
+  }
+}
+
+run "logs_sem_cdn_so_do_s3" {
+  command = apply
+
+  variables {
+    create_cdn = false
+  }
+
+  assert {
+    condition     = length(aws_s3_bucket.logs) == 1 && length(aws_s3_bucket_logging.this) == 1
+    error_message = "Sem CDN o bucket de origem continua com logs de acesso do S3."
+  }
+}
+
+run "retencao_de_logs_invalida" {
+  command = plan
+
+  variables {
+    access_logs_retention_days = 0
+  }
+
+  expect_failures = [var.access_logs_retention_days]
+}
+
+run "nome_do_bucket_de_logs_longo_demais" {
+  command = plan
+
+  variables {
+    bucket_name = "a123456789012345678901234567890123456789012345678901234567890"
+  }
+
+  expect_failures = [aws_s3_bucket.logs]
+}
