@@ -1,6 +1,7 @@
 """Teste de integração ponta a ponta da parte S3 contra a LocalStack 4.9.
 
 1. `terraform apply` do examples/basic com use_localstack=true (cria bucket + IAM);
+   e o bucket de logs de acesso;
 2. `scripts/deploy.py` envia a pasta site/;
 3. confere objetos, Content-Type, Cache-Control e configurações do bucket;
 4. `terraform destroy` no final.
@@ -136,6 +137,40 @@ def test_bucket_expira_versoes_antigas(infra, s3):
     assert regras[0]["Status"] == "Enabled"
     assert regras[0]["NoncurrentVersionExpiration"]["NoncurrentDays"] == 30
     assert regras[0]["AbortIncompleteMultipartUpload"]["DaysAfterInitiation"] == 7
+
+
+def test_bucket_de_origem_envia_logs_ao_bucket_de_logs(infra, s3):
+    logs = infra["access_logs_bucket_name"]
+    assert logs == f"{infra['bucket_name']}-logs"
+
+    destino = s3.get_bucket_logging(Bucket=infra["bucket_name"])["LoggingEnabled"]
+    assert destino == {"TargetBucket": logs, "TargetPrefix": "s3/"}
+
+
+def test_bucket_de_logs_privado_e_com_retencao(infra, s3):
+    logs = infra["access_logs_bucket_name"]
+
+    bloqueio = s3.get_public_access_block(Bucket=logs)["PublicAccessBlockConfiguration"]
+    assert all(bloqueio.values())
+
+    regras = s3.get_bucket_encryption(Bucket=logs)["ServerSideEncryptionConfiguration"]["Rules"]
+    assert regras[0]["ApplyServerSideEncryptionByDefault"]["SSEAlgorithm"] == "AES256"
+
+    ciclo = s3.get_bucket_lifecycle_configuration(Bucket=logs)["Rules"]
+    assert ciclo[0]["Status"] == "Enabled"
+    assert ciclo[0]["Expiration"]["Days"] == 90
+
+    politica = json.loads(s3.get_bucket_policy(Bucket=logs)["Policy"])
+    principais = {
+        stmt["Principal"]["Service"] for stmt in politica["Statement"] if stmt["Effect"] == "Allow"
+    }
+    assert principais == {"logging.s3.amazonaws.com"}
+
+
+def test_bucket_de_logs_aceita_entrega_do_cloudfront(infra, s3):
+    concessoes = s3.get_bucket_acl(Bucket=infra["access_logs_bucket_name"])["Grants"]
+    ids = {g["Grantee"].get("ID") for g in concessoes if g["Permission"] == "FULL_CONTROL"}
+    assert "c4c1ede66af53448b93c283ce9448c4ba468c9432aa01d700d3878632f77d2d0" in ids
 
 
 def test_bucket_tem_tags_padrao(infra, s3):
