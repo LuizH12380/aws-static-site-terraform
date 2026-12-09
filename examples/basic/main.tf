@@ -15,4 +15,10 @@ module "static_site" {
   oidc_provider_arn    = var.oidc_provider_arn
   github_repository    = var.github_repository
   github_branch        = var.github_branch
+
+  # Observabilidade (v0.3.0). O alarme só existe com CloudFront (conta real).
+  enable_access_logs  = var.enable_access_logs
+  create_5xx_alarm    = var.create_5xx_alarm
+  alarm_email         = var.alarm_email
+  alarm_sns_topic_arn = var.alarm_sns_topic_arn
 }

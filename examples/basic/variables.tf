@@ -62,3 +62,27 @@ variable "force_destroy" {
   type        = bool
   default     = false
 }
+
+variable "enable_access_logs" {
+  description = "Cria o bucket <bucket_name>-logs com os logs do CloudFront e do S3 (custo: só armazenamento)."
+  type        = bool
+  default     = true
+}
+
+variable "create_5xx_alarm" {
+  description = "Cria o alarme CloudWatch de erros 5xx do CloudFront (US$ 0,10/mês fora do nível gratuito)."
+  type        = bool
+  default     = true
+}
+
+variable "alarm_email" {
+  description = "E-mail que recebe o alarme 5xx via SNS (nulo = alarme sem notificação)."
+  type        = string
+  default     = null
+}
+
+variable "alarm_sns_topic_arn" {
+  description = "Tópico SNS existente (us-east-1) para o alarme 5xx."
+  type        = string
+  default     = null
+}

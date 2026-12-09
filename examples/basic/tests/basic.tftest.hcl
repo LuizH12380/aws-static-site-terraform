@@ -1,6 +1,12 @@
 # Testa a composição do exemplo nos dois modos, sem tocar na AWS.
 
-mock_provider "aws" {}
+mock_provider "aws" {
+  mock_resource "aws_sns_topic" {
+    defaults = {
+      arn = "arn:aws:sns:us-east-1:111122223333:static-site-dev-alarmes"
+    }
+  }
+}
 
 variables {
   bucket_name = "exemplo-site-dev-123456"

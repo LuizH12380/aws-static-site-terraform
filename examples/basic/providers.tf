@@ -22,6 +22,8 @@ provider "aws" {
     iam        = local.localstack_endpoint
     sts        = local.localstack_endpoint
     cloudfront = local.localstack_endpoint
+    cloudwatch = local.localstack_endpoint
+    sns        = local.localstack_endpoint
   }
 
   default_tags {
