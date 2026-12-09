@@ -9,3 +9,8 @@ github_branch     = "main"
 # Se a conta já tem o provedor OIDC do GitHub:
 # create_oidc_provider = false
 # oidc_provider_arn    = "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"
+
+# Observabilidade (v0.3.0): logs de acesso e alarme de erros 5xx.
+# enable_access_logs = true                # bucket <bucket_name>-logs, só custo de armazenamento
+# create_5xx_alarm   = true                # US$ 0,10/mês fora do nível gratuito
+# alarm_email        = "voce@example.com"  # cria tópico SNS; confirme o e-mail recebido
