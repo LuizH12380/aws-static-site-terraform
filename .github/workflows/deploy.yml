@@ -44,7 +44,7 @@ jobs:
           done
           exit $falhou
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Credenciais temporárias via OIDC (sem chave fixa)
         uses: aws-actions/configure-aws-credentials@v6

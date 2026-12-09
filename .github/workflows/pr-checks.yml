@@ -26,7 +26,7 @@ jobs:
     name: Terraform + Checkov (comentário no PR)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: hashicorp/setup-terraform@v3
         with:
